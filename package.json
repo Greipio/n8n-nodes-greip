@@ -48,7 +48,7 @@
 	"devDependencies": {
 		"@n8n/node-cli": "^1.7.4",
 		"@typescript-eslint/parser": "~5.45",
-		"eslint-plugin-n8n-nodes-base": "^1.11.0",
+		"eslint-plugin-n8n-nodes-base": "^2.0.0",
 		"gulp": "^5.0.1",
 		"n8n-workflow": "1.120.33",
 		"prettier": "^3.10.3",
