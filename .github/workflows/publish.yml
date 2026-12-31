@@ -5,35 +5,20 @@
 # requirement. Provenance lets anyone cryptographically verify that a package
 # was built by this exact workflow, from this exact repository and commit.
 #
-# ─── PREREQUISITES ─────────────────────────────────────────────────────────────
+# ONE-TIME SETUP (npmjs.com -> package -> Settings -> Trusted Publisher):
+#   Provider: GitHub Actions
+#   Organization or user: Greipio
+#   Repository: n8n-nodes-greip
+#   Workflow filename: publish.yml
+#   Environment: leave empty
+# Do not add NPM_TOKEN or set registry-url on setup-node; npm uses GitHub OIDC.
 #
-# @n8n/node-cli ≥ 0.23.0 is required. Earlier versions do not support the
-# provenance flag passed by `npm run release` in CI, and the publish step will
-# fail. Check the version installed in this project with:
+# SECURITY: third-party actions are pinned to commit SHAs, Node.js is pinned to an
+# exact version (bundled npm supports Trusted Publishing), and no npm token secret
+# is available to the workflow.
 #
-#   npm list @n8n/node-cli
-#
-# ─── ONE-TIME SETUP ────────────────────────────────────────────────────────────
-#
-# Option A — OIDC Trusted Publishing (recommended, no long-lived secrets):
-#   1. Log in to npmjs.com and open your package's settings.
-#   2. Under "Publish access" → "Trusted Publishers", click "Add a publisher".
-#   3. Select GitHub Actions and fill in:
-#        Repository owner: Greipio
-#        Repository name:  n8n-nodes-greip
-#        Workflow name:    publish.yml
-#   4. Do not set NPM_TOKEN in repo secrets — npm uses GitHub OIDC instead.
-#      Do not set registry-url on setup-node (it breaks OIDC auth for the PUT).
-#
-# Option B — npm Automation Token (fallback):
-#   Store NPM_TOKEN in repository Actions secrets.
-#
-# ─── RELEASE PROCESS ───────────────────────────────────────────────────────────
-#
-#   npm run release
-#
-# Locally: interactive version bump, changelog, commit, tag, push.
-# CI (this workflow): lint, build, publish with provenance.
+# RELEASE: bump package.json version via PR, merge, tag the bump commit, and push
+# the version tag as a repository admin.
 
 name: Publish
 
@@ -42,34 +27,37 @@ on:
     tags:
       - '*.*.*'
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   publish:
     name: Publish to npm
     runs-on: ubuntu-latest
-
-    permissions:
-      id-token: write
-      contents: read
-
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout release tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Do not set registry-url here — it writes a placeholder _authToken that
-      # shadows npm Trusted Publishing (provenance may still sign; PUT then 404).
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '22'
+          node-version: '24.24.0'
 
-      - name: Use npm with Trusted Publishing support
-        run: npm install -g npm@latest
+      - name: Verify tag matches package version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PKG="$(node -p "require('./package.json').version")"
+          echo "tag=$TAG package=$PKG"
+          if [ "$TAG" != "$PKG" ]; then
+            echo "::error::Release tag $TAG does not match package.json version $PKG"
+            exit 1
+          fi
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
 
-      - name: Release
-        run: |
-          [ -n "$NPM_TOKEN" ] && npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
-          npm run release
+      - name: Publish to npm with provenance
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          ESLINT_USE_FLAT_CONFIG: 'false'
+        run: npm run release
